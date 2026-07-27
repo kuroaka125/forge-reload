@@ -27,7 +27,7 @@ python3 forge_reload.py --transcript ~/.claude/projects/<proj>/<sid>.jsonl \
 # 或者不用锚点,按 token 数保留尾部:
 #   --retain 150000
 
-# 2. 加剥离开关再试算(--json 出结构化结果,方便自己做面板)
+# 2. 加剥离开关再试算(--json 出结构化结果——自带的面板吃的就是它,见文末「面板」一节)
 python3 forge_reload.py --transcript <jsonl> --head "..." --dry-run --json \
     --strip-commands --strip-reminders
 
