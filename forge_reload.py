@@ -228,7 +228,7 @@ def rescue_orphan_results(conv, events):
     return conv, len(rescued)
 
 
-def kuo_cut(events, retain_tokens, head=None, head_pick=None):
+def cut_transcript(events, retain_tokens, head=None, head_pick=None):
     """完整链回溯（fork-drop ＋ 不撞坎）→ 滤 user/assistant → 孤儿避让 → 从真 user 起 → 旁支 result 捞回。
     head 给了就按消息锚切（active_chain_to_head）、retain_tokens 不用；否则按 token 回溯。"""
     if head and head.startswith("uuid:"):
@@ -251,7 +251,7 @@ def kuo_cut(events, retain_tokens, head=None, head_pick=None):
 
 
 # ══════════ Forge-Reload:剥离/温度/校验/结构化试算 ══════════
-# 默认全关——不传新参数时,切窗行为与旧版完全一致(热线换气等老调用零影响)。
+# 默认全关——不传新参数时,切窗行为与旧版完全一致(已有调用方零影响)。
 
 TEMP_MARKS_PATH = Path.home() / ".forge" / "temperature_marks.json"
 
@@ -636,8 +636,8 @@ def strip_opts_from_args(a):
 
 def tail_turn_state(transcript):
     """读 jsonl 尾部,判定最后一轮是否已收完(为堵"落了一半就切"):
-    07-23 实证:工具回执落盘→grown+静默8s→SETTLED→切,而 4.8 慢速生成的收尾正文晚 2 秒才落,
-    快照和班车两头扑空(甜话进了旧 jsonl 没进新窗没进库,海关补送才回家)。size 静默 ≠ 轮结束。
+    实测案例:工具回执落盘后文件增长+静默 8 秒即判 SETTLED 动刀,而慢速模型的收尾正文
+    晚 2 秒才落盘 → 那段正文被切在门外。教训:size 静默 ≠ 轮结束,必须看尾部内容形态。
     返回 (state, why):
       complete          尾是 assistant 正文——真收完,可切
       thinking_only     尾是纯思考——可能空回(4.8 病)也可能正文在路上,多等一倍静默再放行
@@ -757,7 +757,7 @@ def wait_settle(transcript, quiet=8.0, timeout=600.0, session=None):
     """等 jsonl 写盘稳：先等 size 涨过 start（grown=本轮真落了盘）、再等连续 quiet 秒不变，才返回。堵"砍那轮消失"。
     ⚠️ CC 是【整轮结束才一次性落盘】：wait_settle 启动时本轮还没落、size 纹丝不动；只凭"静默 quiet 秒"就切，会把"还没落盘的不动"误判成"落盘完的不动"、切在落盘前（2026-06-28 实测：本轮拖 13s 才落盘 > 5s 静默→连续切失败、回复没保住）。故必须先见 grown、再凭静默切。
     用字节大小、不用行数：最后一行还在写时行数已 +1、但字节仍在涨，字节级才抓得准"真写完"。
-    观测 log：只在真切(detached)时跑→写进 /tmp/kuo_forge_<session>.log("w"覆盖、不累积)；
+    观测 log：只在真切(detached)时跑→写进 /tmp/forge_reload_<session>.log("w"覆盖、不累积)；
     只在 start / 字节每变 / 返回 三处各记一行（不是每 0.5s 一行），十几行封顶。诊断"为什么这轮回复没落盘"。"""
     t0, last, since, last_state = time.time(), -1, time.time(), None
     start = os.path.getsize(transcript) if os.path.exists(transcript) else -1
@@ -810,7 +810,7 @@ def wait_settle(transcript, quiet=8.0, timeout=600.0, session=None):
 
 def cut_and_write(transcript, retain, proj_dir, head=None, head_pick=None, strip_opts=None):
     events = read_transcript(Path(transcript))
-    kept, stats = kuo_cut(events, retain, head, head_pick)
+    kept, stats = cut_transcript(events, retain, head, head_pick)
     if not kept:
         raise SystemExit("切完为空，中止")
     if stats["final_orphans"]:
@@ -845,7 +845,7 @@ def cut_and_write(transcript, retain, proj_dir, head=None, head_pick=None, strip
         raise SystemExit(f"切后体检不通过:{why}——中止,旧窗原样未动")
     out = Path(proj_dir) / f"{new_sid}.jsonl"
     out.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in rew), encoding="utf-8")
-    hist = Path(os.path.expanduser("~/.forge/kuo_history.json"))
+    hist = Path(os.path.expanduser("~/.forge/forge_reload_history.json"))
     hist.parent.mkdir(exist_ok=True)
     h = json.loads(hist.read_text()) if hist.exists() else []
     h.append({"ts": datetime.now().isoformat(), "old": Path(transcript).stem, "new": new_sid, **stats})
@@ -878,7 +878,7 @@ def main():
 
     if a.dry_run:
         events = read_transcript(Path(a.transcript))
-        kept, stats = kuo_cut(events, a.retain, a.head, a.head_pick)
+        kept, stats = cut_transcript(events, a.retain, a.head, a.head_pick)
         # 试算和真切必须共用同一条管线(教程§4),温度捞回+剥离照做,只是不写盘
         marks = load_temp_marks(Path(a.transcript).stem)
         kept, stats["temp_turns_rescued"], _n_ev = fetch_protected_turns_before_cut(events, kept, marks)
@@ -944,13 +944,13 @@ def main():
     assert_right_window(a.session, a.transcript)  # 按下切的当场就验,错了立刻回面板上报人看
     if a.head:  # 预检：head 找不到/命中多条要当场报人看，不能等 detached 后烂在 log 里
         # 2026-07-27 修:面板点选的切点是 uuid: 前缀,这里原先没分流、整串丢进按文字搜的函数,
-        # 于是试算(走 kuo_cut,分流是对的)永远过、一点"确认换窗"必炸。两条路要认同一套规矩。
+        # 于是试算(走 cut_transcript,分流是对的)永远过、一点"确认换窗"必炸。两条路要认同一套规矩。
         _ev = read_transcript(Path(a.transcript))
         if a.head.startswith("uuid:"):
             active_chain_to_uuid(_ev, a.head[5:])
         else:
             active_chain_to_head(_ev, a.head, a.head_pick)
-    log = f"/tmp/kuo_forge_{a.session}.log"   # 带 session 名:claude/arch 各写各的、俩窗同切不串
+    log = f"/tmp/forge_reload_{a.session}.log"   # 带 session 名:claude/arch 各写各的、俩窗同切不串
     subprocess.Popen(
         [sys.executable, __file__, "--transcript", a.transcript, "--session", a.session,
          "--retain", str(a.retain), "--proj-dir", proj_dir, "--_detached"]
