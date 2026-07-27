@@ -6,7 +6,7 @@
 
 接口(全部返回 JSON):
   GET  /                    面板页本体(panel.html)
-  GET  /api/windows         在住的窗列表:窗名/水位/最后活动(从邮差档案+jsonl 读)
+  GET  /api/windows         会话列表:显示名/水位/最后活动(扫 config 的 project_dir 下 recent_days 内的 jsonl)
   GET  /api/messages?sid=   该窗活动链上最近的真 user 消息(供点切点/勾温度)
   POST /api/marks           {"sid":..., "uuids":[...]} 存温度名单(整轮保护,存轮首 user 的 uuid)
   POST /api/dryrun          {"sid":..., "head_uuid":..., "strips":{...}} 试算,回 forge_reload 的结构化结果
@@ -85,7 +85,7 @@ def _ctx_of(jsonl: Path) -> int:
 
 
 def api_windows() -> dict:
-    """在住的窗 = 邮差档案里 status=active 的。每个窗:名字/jsonl/水位/最后动静。"""
+    """会话列表 = project_dir 下 recent_days 内的 jsonl。每个:显示名/水位/最后动静。"""
     wins = []
     cutoff = time.time() - RECENT_DAYS * 86400
     for jsonl in PROJ_DIR.glob("*.jsonl"):

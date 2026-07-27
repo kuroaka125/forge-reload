@@ -137,7 +137,7 @@ async function loadWindows() {
     c.onclick = () => pickWindow(w, c);
     el.appendChild(c);
   }
-  if (!d.windows.length) el.innerHTML = '<div class="card">没有在住的窗(邮差档案里没有 active 的)</div>';
+  if (!d.windows.length) el.innerHTML = '<div class="card">没找到会话(检查 config.json 的 project_dir 和 recent_days)</div>';
 }
 
 async function pickWindow(w, cardEl) {
