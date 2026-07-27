@@ -60,3 +60,16 @@ python3 forge_reload.py --transcript <jsonl> --head "..." --session <tmux名> \
 ## 风险声明
 
 本工具会重写 Claude Code 的会话记录文件并重启 tmux 面板。它不删源文件、写盘前有校验,但你操作的是一个正在运行的会话的记忆——先读一遍代码、保持 `--dry-run` 习惯,风险自负。
+
+## 面板(可选)
+
+不想敲命令行,可以起本地面板:窗列表带上下文水位、点选切点(点你自己说过的某句话)、
+温度标记(整轮保护不被剥离)、剥离开关、试算预览行李、确认真切,全在浏览器里。
+
+```bash
+cp config.example.json config.json   # 改 project_dir 指向你的 ~/.claude/projects/<项目目录>
+python3 panel_server.py              # 默认 http://127.0.0.1:8798
+```
+
+真切(respawn)需要在 config.json 的 `tmux` 里给会话配上 tmux session 名;
+只试算不真切的话,什么都不用配。面板只监听 127.0.0.1,不对外。

@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge 面板</title>
+<style>
+  /* Claude 官方 App 配色:米白底 / 赤陶橙点缀 / 暖深灰字 */
+  :root {
+    --bg: #FAF9F5; --card: #FFFFFF; --ink: #3D3929; --sub: #9A948A;
+    --accent: #D97757; --accent-soft: #F8E9E2; --line: #ECE8E0;
+    --ok: #6B8E5A; --warn: #D97757;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 15px/1.7 -apple-system, "PingFang SC", sans-serif;
+         max-width: 560px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 22px; margin-bottom: 2px; }
+  .sub { color: var(--sub); font-size: 13px; margin-bottom: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+          padding: 14px 16px; margin-bottom: 12px; }
+  .card.pick { cursor: pointer; transition: border-color .15s; }
+  .card.pick:hover { border-color: var(--accent); }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .name { font-weight: 600; font-size: 16px; }
+  .ctx { font-size: 13px; color: var(--sub); }
+  .ctx b { color: var(--accent); font-weight: 600; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); margin-top: 8px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .sect { font-size: 13px; color: var(--sub); margin: 18px 4px 8px; }
+  #msglist { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line);
+             border-radius: 12px; padding: 8px; background: var(--bg); }
+  .msg { padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px;
+         font-size: 13.5px; display: flex; gap: 8px; align-items: flex-start; cursor: pointer; background: var(--card); }
+  .msg .ts { color: var(--sub); white-space: nowrap; font-size: 12px; padding-top: 2px; }
+  .msg.head-sel { border-color: var(--accent); background: var(--accent-soft); }
+  .msg .temp { margin-left: auto; font-size: 16px; opacity: .25; cursor: pointer; user-select: none; }
+  .msg .temp.on { opacity: 1; }
+  .msg .exp { font-size: 13px; color: var(--sub); cursor: pointer; padding: 2px 4px; user-select: none; }
+  .reply { margin: -2px 0 8px 24px; padding: 10px 12px; border-left: 3px solid var(--accent-soft);
+           background: var(--card); border-radius: 0 10px 10px 0; font-size: 13px;
+           color: var(--ink); white-space: pre-wrap; max-height: 40vh; overflow-y: auto; }
+  .switches { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sw { border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; font-size: 13px;
+        cursor: pointer; background: var(--card); user-select: none; }
+  .sw.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn { display: block; width: 100%; padding: 13px; border: 0; border-radius: 12px; font-size: 16px;
+         background: var(--accent); color: #fff; cursor: pointer; margin-top: 16px; font-weight: 600; }
+  .btn.ghost { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+  .btn:disabled { opacity: .45; }
+  .stat3 { display: flex; gap: 10px; margin: 14px 0; }
+  .stat3 .card { flex: 1; text-align: center; margin: 0; padding: 12px 6px; }
+  .stat3 .n { font-size: 22px; font-weight: 700; color: var(--accent); }
+  .stat3 .k { font-size: 12px; color: var(--sub); }
+  .chip { display: inline-block; border: 1px solid var(--line); border-radius: 999px;
+          padding: 3px 12px; font-size: 13px; margin: 0 6px 6px 0; background: var(--card); }
+  .prev { font-size: 13.5px; }
+  .prev .who { color: var(--accent); font-weight: 600; margin-right: 6px; }
+  .note { font-size: 13px; color: var(--sub); margin-top: 10px; }
+  #err { color: #A33; font-size: 13px; white-space: pre-wrap; margin-top: 10px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <h1>Forge 面板</h1>
+  <div class="sub">切点你定 · 温度你勾 · 看清行李再换窗</div>
+
+  <!-- 第一屏:选窗 + 定切点 + 勾温度 + 拨开关 -->
+  <div id="screen1">
+    <div id="winlist"></div>
+    <div id="pickArea" class="hidden">
+      <div class="sect">切点——点一条你说过的话,从它开始保留(再点取消)</div>
+      <div class="sect" style="margin-top:0">🔥 = 温度轮:不管多靠前,原文必带走(点火苗切换)</div>
+      <div id="msglist"></div>
+      <div class="sect">这些东西不装进行李(点亮 = 扔掉)</div>
+      <div class="switches" id="switches">
+        <span class="sw on" data-k="noise" title="系统提醒/任务通知/命令输出(/context这类)/心跳/系统注入(壳程序自动塞的元信息行)——机器话,点亮=整轮扔">系统噪音</span>
+        <span class="sw" data-k="thinking" title="点亮=思考块整块删;默认不点=保留">思考链</span>
+      </div>
+      <div class="sect" style="margin-top:10px" title="我调工具的动作+工具吐回来的东西">工具输出</div>
+      <div class="switches" id="switches2">
+        <span class="sw" data-k="all_tools" id="swAll" title="总闸:一键全部剥掉,且不留任何痕;亮着时下面三个开关失效">一键全剥</span>
+        <span class="sw on" data-k="reads" title="读文件/搜索/抓网页。点亮=剥,留一行动作痕;不点=原样带走">读入内容</span>
+        <span class="sw on" data-k="writes" title="写笔记/写记忆/改文件。点亮=剥,留一行动作痕;不点=原样带走">写入内容</span>
+        <span class="sw on" data-k="commands" title="跑命令(测试/提交/重启这类)。点亮=剥且不留痕;不点=原样带走">命令</span>
+      </div>
+      <button class="btn" id="btnDry">试算(不动真文件)</button>
+      <div id="err"></div>
+    </div>
+  </div>
+
+  <!-- 第二屏:试算结果 = 行李箱 -->
+  <div id="screen2" class="hidden">
+    <h1 style="font-size:19px">这次会带走这些</h1>
+    <div class="sub" id="srcline"></div>
+    <div class="stat3">
+      <div class="card"><div class="n" id="sRounds">-</div><div class="k">保留轮次</div></div>
+      <div class="card"><div class="n" id="sTokens">-</div><div class="k">预计 token</div></div>
+      <div class="card"><div class="n" id="sTemp">-</div><div class="k">温度轮</div></div>
+    </div>
+    <div class="sect">对话首尾片段</div>
+    <div class="card prev" id="sPrev"></div>
+    <div class="sect">不会装进行李箱</div>
+    <div id="sStrip"></div>
+    <div class="sect">会装进行李箱</div>
+    <div id="sKeep"></div>
+    <div class="note">正文一个字不动;确认后才会真正换窗——终端那边会原地重启到新窗。</div>
+    <button class="btn ghost" id="btnBack">再想想</button>
+    <button class="btn" id="btnGo">确认换窗</button>
+    <div id="err2"></div>
+  </div>
+
+<script>
+let SID = null, HEAD = null, MARKS = new Set();
+
+// 用户消息里常有代码片段,直接塞进 innerHTML 会被当标签吃掉:轻则缺字、重则撑坏版面,
+// 而这个列表是用来点切点的——显示错一个字都可能让她点错。所有插值一律先转义。
+const esc = s => String(s ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function j(url, body) {
+  const r = await fetch(url, body ? {method:'POST', headers:{'Content-Type':'application/json'},
+                                     body: JSON.stringify(body)} : {});
+  return r.json();
+}
+
+async function loadWindows() {
+  const d = await j('/api/windows');
+  const el = document.getElementById('winlist');
+  el.innerHTML = '';
+  for (const w of d.windows) {
+    const pct = Math.min(100, Math.round(w.ctx / 10000));   // 1M 窗
+    const c = document.createElement('div');
+    c.className = 'card pick';
+    c.innerHTML = `<div class="row"><span class="name">${esc(w.name)}</span>
+      <span class="ctx">${w.ctx ? `<b>${Math.round(w.ctx/1000)}K</b> / 1M${w.ctx >= 750000 ? ' · 🔴过硬线,该收尾' : (w.ctx >= 700000 ? ' · 🟡过软线' : '')}` : '刚换窗,还没动静'}</span></div>
+      <div class="bar"><i style="width:${pct}%"></i></div>`;
+    c.onclick = () => pickWindow(w, c);
+    el.appendChild(c);
+  }
+  if (!d.windows.length) el.innerHTML = '<div class="card">没有在住的窗(邮差档案里没有 active 的)</div>';
+}
+
+async function pickWindow(w, cardEl) {
+  SID = w.sid; HEAD = null; MARKS = new Set();
+  document.querySelectorAll('#winlist .card').forEach(x => x.style.borderColor = '');
+  cardEl.style.borderColor = 'var(--accent)';
+  const d = await j('/api/messages?sid=' + SID);
+  const el = document.getElementById('msglist');
+  el.innerHTML = '';
+  for (const m of d.messages) {
+    if (m.marked) MARKS.add(m.uuid);
+    const div = document.createElement('div');
+    div.className = 'msg';
+    div.innerHTML = `<span class="ts">${esc(m.ts)}</span><span>${esc(m.text)}</span>
+                     <span class="exp" title="看这一轮的回答">▸</span>
+                     <span class="temp ${m.marked ? 'on' : ''}">🔥</span>`;
+    const toggleReply = async () => {          // 点▸或右击整条:展开/收起这一轮的回答
+      const nxt = div.nextElementSibling;
+      if (nxt && nxt.classList.contains('reply')) { nxt.remove(); div.querySelector('.exp').textContent = '▸'; return; }
+      div.querySelector('.exp').textContent = '▾';
+      const r = await j(`/api/turn?sid=${SID}&uuid=${m.uuid}`);
+      const box = document.createElement('div');
+      box.className = 'reply';
+      box.textContent = r.reply || r.error || '';
+      div.after(box);
+    };
+    div.oncontextmenu = (ev) => { ev.preventDefault(); toggleReply(); };
+    div.onclick = (ev) => {
+      if (ev.target.classList.contains('exp')) { toggleReply(); return; }
+      if (ev.target.classList.contains('temp')) {         // 火苗 = 温度勾选(整轮)
+        ev.target.classList.toggle('on');
+        ev.target.classList.contains('on') ? MARKS.add(m.uuid) : MARKS.delete(m.uuid);
+        j('/api/marks', {sid: SID, uuids: [...MARKS]});
+        return;
+      }
+      document.querySelectorAll('.msg').forEach(x => x.classList.remove('head-sel'));
+      if (HEAD === m.uuid) { HEAD = null; return; }        // 再点取消
+      HEAD = m.uuid;
+      div.classList.add('head-sel');
+    };
+    el.appendChild(div);
+  }
+  document.getElementById('pickArea').classList.remove('hidden');
+  el.scrollTop = el.scrollHeight;
+}
+
+function strips() {
+  const s = {};
+  document.querySelectorAll('#switches .sw, #switches2 .sw').forEach(x => s[x.dataset.k] = x.classList.contains('on'));
+  return s;
+}
+for (const id of ['switches', 'switches2'])
+  document.getElementById(id).onclick = e => {
+    if (!e.target.classList.contains('sw')) return;
+    e.target.classList.toggle('on');
+    // 总闸亮 → 三个子开关灰化(被覆盖);总闸灭 → 恢复各管各的
+    const all = document.getElementById('swAll').classList.contains('on');
+    document.querySelectorAll('#switches2 .sw:not(#swAll)').forEach(x => {
+      x.style.opacity = all ? '.35' : '';
+      x.style.pointerEvents = all ? 'none' : '';
+    });
+  };
+document.getElementById('swAll').onclick = e => {
+  e.stopPropagation();
+  e.target.classList.toggle('on');
+  const all = e.target.classList.contains('on');
+  document.querySelectorAll('#switches2 .sw:not(#swAll)').forEach(x => {
+    x.style.opacity = all ? '.35' : '';
+    x.style.pointerEvents = all ? 'none' : '';
+  });
+};
+
+document.getElementById('btnDry').onclick = async () => {
+  document.getElementById('err').textContent = '';
+  const btn = document.getElementById('btnDry');
+  btn.disabled = true; btn.textContent = '算着呢…';
+  const d = await j('/api/dryrun', {sid: SID, head_uuid: HEAD, strips: strips()});
+  btn.disabled = false; btn.textContent = '试算(不动真文件)';
+  if (d.error) { document.getElementById('err').textContent = d.error; return; }
+  document.getElementById('sRounds').textContent = d.kept_rounds ?? '-';
+  document.getElementById('sTokens').textContent = d.est_tokens_k ?? '-';
+  document.getElementById('sTemp').textContent = (d.temp_turns_rescued ?? 0) + (d.temp_protected ? '' : '');
+  document.getElementById('srcline').textContent = '源 session · ' + SID.slice(0, 13) + '…';
+  const prev = [...(d.head_preview||[]), {who:'⋯', text:'⋯'}, ...(d.tail_preview||[])];
+  document.getElementById('sPrev').innerHTML =
+    prev.map(p => `<div><span class="who">${esc(p.who)}</span>${esc(p.text)}</div>`).join('');
+  const S = [['读入内容', d.stripped_read_blocks, '读/搜/命令的调用和回执,已换成动作痕'],
+             ['写入内容', d.stripped_write_blocks, '写入动作的原始工具块(留了一行动作痕)'],
+             ['思考链', d.stripped_thinking_blocks, '删掉的思考块']].filter(x => x[1]);
+  let html = S.map(x => `<span class="chip" title="${x[2]}">${x[0]} · ${x[1]}</span>`).join('');
+  for (const [kind, n] of Object.entries(d.stripped_noise_detail || {}))
+    html += `<span class="chip">${esc(kind)} · ${n}</span>`;
+  const KEEP = [['写入内容(原样)', d.stripped_kept_write_blocks], ['读入内容(原样)', d.stripped_kept_read_blocks],
+                ['留痕', d.stripped_notes_written]].filter(x => x[1]);
+  document.getElementById('sKeep').innerHTML = KEEP.length
+    ? KEEP.map(x => `<span class="chip">${x[0]} · ${x[1]}</span>`).join('')
+    : '<span class="chip">正文和温度轮(全量)</span>';
+  if (d.stripped_out_of_order_thinking_dropped)
+    html += `<div class="note">另:剥掉工具后,有 ${d.stripped_out_of_order_thinking_dropped} 条思考因为对话格式的硬规矩(思考必须排在正文前面,工具一抽走它就站错了位)只能跟着删——这不是开关,是剥工具的连带代价,给你看个明白。</div>`;
+  document.getElementById('sStrip').innerHTML = html || '<span class="chip">什么都不剥(全量带走)</span>';
+  document.getElementById('screen1').classList.add('hidden');
+  document.getElementById('screen2').classList.remove('hidden');
+};
+
+document.getElementById('btnBack').onclick = () => {
+  document.getElementById('screen2').classList.add('hidden');
+  document.getElementById('screen1').classList.remove('hidden');
+};
+
+document.getElementById('btnGo').onclick = async () => {
+  const btn = document.getElementById('btnGo');
+  btn.disabled = true; btn.textContent = '换窗中…';
+  const d = await j('/api/forge', {sid: SID, head_uuid: HEAD, strips: strips()});
+  btn.disabled = false; btn.textContent = '确认换窗';
+  document.getElementById('err2').textContent = d.error || d.note || '';
+  if (d.ok) btn.textContent = '已布置 ✓';
+};
+
+loadWindows();
+</script>
+</body>
+</html>

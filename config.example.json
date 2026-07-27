@@ -1,0 +1,7 @@
+{
+  "project_dir": "~/.claude/projects/-Users-you-your-project",
+  "port": 8798,
+  "recent_days": 7,
+  "tmux":   { "1a2b3c4d": "main" },
+  "labels": { "1a2b3c4d": "my long-running session" }
+}
